@@ -1,295 +1,262 @@
-# Bastión POS Seguro (Gold Master) - Documentación Técnica de Arquitectura
+# Bastion POS Seguro - Documentacion Tecnica de Arquitectura
 
-> **Documento de Ingeniería de Software para Portfolio, CV y Auditoría Técnica**  
-> **Perfil:** Arquitectura de Software Enterprise / Senior .NET & Ciberseguridad  
-> **Estándares y Regulaciones:** ISO 27001 (Seguridad de la Información), RG AFIP/ARCA (Facturación Electrónica), ACID, MVVM Pattern, HACCP (Trazabilidad de Alimentos).  
-> **Confidencialidad:** Este documento describe la arquitectura de alto nivel, patrones de diseño, flujos transaccionales y estrategias de resiliencia del sistema **sin exponer código fuente propietario, credenciales ni claves criptográficas privadas**.
-
----
-
-## 📝 Descripción General
-
-**Bastión POS Seguro** es un ecosistema integral de Punto de Venta (POS) y ERP comercial de grado empresarial, diseñado específicamente para operar en entornos retail de misión crítica donde la tolerancia al fallo es cero (supermercados, mayoristas, distribuidores y comercios minoristas de alto volumen).
-
-### Problemática que Resuelve
-1. **Pérdida de Ventas por Caídas de Conectividad o Indisponibilidad Estatal:** Los sistemas tradicionales de facturación electrónica se congelan cuando los servidores de la entidad tributaria (ARCA/AFIP) o el proveedor de internet sufren microcortes o latencias elevadas, provocando colas de espera y detención del comercio.
-2. **Vulnerabilidad y Extracción Física de Datos:** En instalaciones locales, el robo de computadoras o discos rígidos expone bases de datos completas de clientes, precios y balances financieros en texto plano.
-3. **Fraude Interno y Manipulación de Registros:** Discrepancias de caja ocultadas en cierres de turno, adulteración de comprobantes o borrado directo de registros en la base de datos por parte de administradores o personal con acceso.
-4. **Degradación de Rendimiento en Grandes Volúmenes:** Colapso de la interfaz gráfica y saturación de memoria RAM al gestionar decenas de miles de productos, ventas concurrentes y lecturas de periféricos en tiempo real.
-
-### Propuesta de Valor Arquitectónica
-Bastión POS Seguro resuelve estos desafíos mediante:
-* **Persistencia Híbrida Dual:** Operación 100% autónoma offline en terminales individuales con SQLite cifrado mediante SQLCipher y hardware-binding (HWID), combinada con capacidades de red empresarial distribuida sobre PostgreSQL 16.
-* **Desacoplamiento Fiscal Asíncrono Post-Commit:** Las transacciones comerciales se aseguran localmente en menos de 20 milisegundos, liberando la caja de inmediato, mientras la fiscalización electrónica y emisión de CAE se gestiona en segundo plano con un monitor de contingencia persistente.
-* **Libro Mayor Inmutable (Blockchain-Lite):** Cadena criptográfica de bloques SHA-256 para auditoría forense donde cada evento vincula el hash del registro anterior, impidiendo cualquier modificación o eliminación retroactiva de datos.
-* **Arqueo Ciego y Respaldo Invisible (Shadow-Copy):** Control de fondos sin exposición de saldos teóricos y generación automática de copias de seguridad cifradas en segundo plano ante cierres de turno.
+> **Documento de Ingenieria de Software para Portfolio, CV y Auditoria Tecnica**  
+> **Perfil:** Arquitectura de Software .NET & Seguridad Aplicada  
+> **Estandares y Regulaciones:** ISO 27001 (Seguridad de la Informacion), RG AFIP/ARCA (Facturacion Electronica), ACID, MVVM Pattern, HACCP (Trazabilidad por Lotes).  
+> **Confidencialidad:** Este documento describe la arquitectura de alto nivel, patrones de diseno, flujos transaccionales y controles de seguridad del sistema **sin exponer credenciales, secretos ni claves criptograficas privadas**.
 
 ---
 
-## 🛠️ Stack Tecnológico
+## Descripcion General
 
-```
-┌────────────────────────────────────────────────────────────────────────────┐
-│                       ARQUITECTURA DE CAPAS Y TECNOLOGÍAS                  │
-├────────────────────────────────────────────────────────────────────────────┤
-│ CAPA DE PRESENTACIÓN (UI / UX):                                            │
-│ • C# 12 / .NET 8 LTS | WPF (Windows Presentation Foundation)               │
-│ • Renderizado Vectorial DirectX | VirtualizingStackPanel (Virtualización)  │
-│ • Patrón MVVM Puro | CommunityToolkit.Mvvm | LiveChartsCore (SkiaSharp)    │
-├────────────────────────────────────────────────────────────────────────────┤
-│ CAPA DE APLICACIÓN Y LÓGICA DE NEGOCIO:                                    │
-│ • Inyección de Dependencias (ServiceCollection / ServiceProvider)          │
-│ • Bus de Mensajería Desacoplado (Prism EventAggregator)                    │
-│ • Concurrencia Asíncrona (Task Parallel Library, SemaphoreSlim)            │
-│ • P/Invoke Win32 API (Spooler de Impresión Raw ESC/POS, Puertos COM)       │
-├────────────────────────────────────────────────────────────────────────────┤
-│ CAPA DE PERSISTENCIA (ARQUITECTURA DUAL-ENGINE):                           │
-│ • Standalone / Offline: SQLite 3 + SQLCipher (Cifrado Físico AES-256 HWID) │
-│ • Sincronización Dinámica DDL en Frío: SchemaEnsurerService                │
-│ • Red Multi-Caja / Servidor: PostgreSQL 16 (Transacciones ACID, Concurrencia)│
-│ • Sincronización en Tiempo Real: PostgreSQL LISTEN / NOTIFY                │
-│ • Integridad Decimal: decimal(18,2) para moneda y decimal(18,3) para pesos │
-├────────────────────────────────────────────────────────────────────────────┤
-│ CAPA FISCAL, PERIFÉRICOS Y COMUNICACIONES:                                 │
-│ • Fiscalización ARCA/AFIP: Webservices WSAA (CMS/PKCS#7) + WSFEv1          │
-│ • Periféricos: Balanzas Seriales RS-232/COM (Systel, Kretz)                │
-│ • Impresión Térmica: ESC/POS Nativo (Corte de papel, cajón, QR Oficial)   │
-│ • API REST Local: HttpListener en proceso (Puerto 8765) con API-Key        │
-│ • Alertas Remotas: Telegram Bot API (Notificaciones HTTPS asíncronas)      │
-├────────────────────────────────────────────────────────────────────────────┤
-│ CAPA DE SEGURIDAD, LICENCIAMIENTO E IA LOCAL:                              │
-│ • Auditoría Forense: Ledger Criptográfico Encadenado SHA-256 (ISO 27001)   │
-│ • Licenciamiento: Tokens JWT firmados RSA-2048 SHA-256 + 2FA OTP vía Email│
-│ • Anti-Tampering: SafeTimeService con marcas de agua ocultas en disco      │
-│ • IA Local / Edge AI: Ollama (Llama 3 8B / Mistral 7B) en entorno aislado │
-│ • Suite de Testing y QA: Python 3.10 + PyWinAuto (AITester.py)             │
-└────────────────────────────────────────────────────────────────────────────┘
-```
+**Bastion POS Seguro** es una aplicacion integral de Punto de Venta (POS) y gestion comercial de escritorio para Windows (WPF / .NET 10), disenada para operar de forma autonoma con base de datos local cifrada en reposo, auditoria forense inmutable y facturacion electronica desacoplada.
 
-### Detalle de Especificaciones Técnicas
+### Problematica que Resuelve
+1. **Perdida de ventas por caidas de internet o indisponibilidad fiscal (AFIP/ARCA):** Los sistemas acoplados a webservices sincronos congelan la caja cuando los servidores tributarios o la conectividad sufren latencias o microcortes.
+2. **Exposicion fisica de datos locales:** Un robo o acceso no autorizado al equipo o a las copias de respaldo compromete bases de datos con informacion de clientes, precios y balances si se almacenan en texto plano.
+3. **Fraude interno y alteracion de registros:** Discrepancias ocultas en cierres de turno, modificacion retroactiva de comprobantes o eliminacion de movimientos en base de datos.
+4. **Degradacion de rendimiento en catalogos grandes y arranque lento:** Congelamientos de la interfaz WPF por falta de virtualizacion de grillas o multiples aperturas de base cifrada al iniciar sesion.
 
-* **Sistemas Operativos Soportados:**
-  * *Terminales Cliente / Cajas POS:* Windows 10 / Windows 11 Pro (64-bit).
-  * *Servidores de Red / Clúster de Datos:* Linux Debian 12 / Ubuntu Server 22.04 LTS (o Windows Server) para el motor PostgreSQL.
-* **Entorno de Ejecución:** .NET 8.0 Runtime (Compilación con optimización de código intermedio CIL, soporte AOT en módulos criptográficos).
-* **Integridad Numérica Estricta:** Implementación absoluta del tipo de dato `decimal` en C# mapeado a tipos nativos SQL (`numeric(18,2)` para dinero y `numeric(18,3)` para pesaje), anulando los desvíos financieros por redondeo IEEE 754 de punto flotante.
-* **Componentes de Inteligencia Artificial y Automatización:**
-  * **Inferencia Local Air-Gapped (Ollama):** Procesamiento de lenguaje natural mediante modelos Llama 3 / Mistral corriendo de forma 100% local en la terminal o servidor. Se encarga de la clasificación predictiva de errores en bitácoras, detección heurística de anomalías de caja y análisis de patrones de compra sin emitir telemetría al exterior.
-  * **Testing Automatizado UI/QA (`AITester.py`):** Scripting avanzado en Python utilizando `pywinauto` y `pyautogui` para someter la interfaz gráfica a pruebas de estrés, validación de coordenadas de control, detección de colisiones de color y simulación estocástica de clientes.
+### Propuesta de Valor Arquitectonica
+* **Persistencia Local Cifrada Unica (SQLite + SQLCipher + DPAPI):** Base autonoma en `%LocalAppData%\BastionPOS\bastion.db` cifrada con SQLCipher cuya clave (`local.key`) se resguarda con DPAPI de Windows mediante `SecurityService` (con migracion transparente de claves previas en texto plano).
+* **Desacoplamiento Fiscal Asincrono Post-Commit:** Las ventas se confirman localmente en una transaccion ACID y el despacho a AFIP/ARCA corre en `Task.Run` post-commit con monitor automatico de contingencia cada 10 minutos.
+* **Libro Mayor Inmutable (Blockchain-Lite):** Cadena criptografica SHA-256 en `Auditorias` donde cada registro enlaza `PreviousHash` y las operaciones financieras criticas llevan firma `HMAC-SHA256`.
+* **Arqueo Ciego y Respaldo Cifrado (`BPOS2` + Shadow-Copy):** Control de fondos sin mostrar el saldo esperado durante el conteo y generacion de copias autenticadas (`PBKDF2` 600.000 iteraciones + `AES-256-GCM`).
+* **Asistente de IA Opcional (Solo Lectura Agregada):** Modulo desactivado por defecto con clave protegida en `ia.key` (DPAPI) y consentimiento explicito de privacidad, sin enviar datos personales de clientes ni escribir en base de datos.
 
 ---
 
-## 🔄 Flujo de Datos y Arquitectura Transaccional
-
-### Diagrama de Flujo Arquitectónico Integral
+## Stack Tecnologico
 
 ```text
- ┌─────────────────────────────────────────────────────────────────────────────────────────┐
- │                                   1. CAPTURA Y ENTRADA                                  │
- └─────────────────────────────────────────────────────────────────────────────────────────┘
-        │                                 │                                 │
- [Balanza Serial RS-232]        [Lector Código Barras]             [Pantalla Táctil POS]
-  (Lectura continua peso)       (EAN-13: SKU + Peso/Precio)        (Búsqueda insensible)
-        │                                 │                                 │
-        ▼                                 ▼                                 ▼
- ┌─────────────────────────────────────────────────────────────────────────────────────────┐
- │                         2. INTERFAZ GRÁFICA Y CARRO DE COMPRAS                          │
- │  • POSViewModel evalúa en memoria: combos, promociones, reglas mayoristas multidominio │
- │  • Selección de venta fraccionada (metros, litros, gramos) y métodos de pago mixtos     │
- └─────────────────────────────────────────────────────────────────────────────────────────┘
-                                          │
-                                 [Presionar Cobrar]
-                                          │
-                                          ▼
- ┌─────────────────────────────────────────────────────────────────────────────────────────┐
- │                          3. MOTOR TRANSACCIONAL ATÓMICO (ACID)                          │
- │                       VentaService.ProcesarVentaAsync (C# / EF Core)                    │
- ├─────────────────────────────────────────────────────────────────────────────────────────┤
- │  [BEGIN TRANSACTION EXCLUSIVA]                                                          │
- │   1. Validación estricta de saldo y límite en Cuenta Corriente ("Fiado").              │
- │   2. Deducción de stock directa en SQL: UPDATE "Productos" SET "StockActual" = ...      │
- │      (Previene condiciones de carrera y actualiza existencias de productos padre).      │
- │   3. Registro contable de ingreso en Caja Diaria activa (o abono a Cta Cte).           │
- │   4. Acumulación de puntos del programa de fidelización del cliente.                    │
- │   5. Firma digital anti-tampering y acuñación de bloque en AuditoriaService (SHA-256).  │
- │  [COMMIT TRANSACTION - TIEMPO TOTAL < 20 MILISEGUNDOS]                                  │
- └─────────────────────────────────────────────────────────────────────────────────────────┘
-                                          │
-                   ┌──────────────────────┴──────────────────────┐
-                   │ Transacción DB Confirmada y Bloqueos Libres │
-                   ▼                                             ▼
- ┌───────────────────────────────────┐         ┌───────────────────────────────────┐
- │    4. DESPACHO FISCAL ASÍNCRONO   │         │    5. EXPERIENCIA Y SALIDA FÍSICA │
- │       (Task.Run Desacoplado)      │         │                                   │
- ├───────────────────────────────────┤         ├───────────────────────────────────┤
- │ • Solicita/Reutiliza TRA en WSAA  │         │ • Generación de Ticket Térmico    │
- │   (Firma CMS/PKCS#7 con .crt/.key)│         │ • Comandos nativos ESC/POS:       │
- │ • Consume WSFEv1 (Facturas A,B,C) │         │   - Impulso de apertura de cajón  │
- │ • Obtiene CAE y Vencimiento       │         │   - Impresión código QR oficial   │
- └───────────────────────────────────┘         │   - Corte total de papel          │
-         │                   │                 └───────────────────────────────────┘
-   [Éxito AFIP]        [Corte Internet/Timeout]
-         │                   │
-         ▼                   ▼
- ┌───────────────┐   ┌───────────────────────────┐
- │ Actualización │   │   COLA DE CONTINGENCIA    │
- │ asíncrona de  │   │  • Venta se guarda CAE=null│
- │ CAE en la base│   │  • Timer cada 10 min      │
- │ de datos.     │   │  • PostgreSQL LISTEN/NOTIFY│
- └───────────────┘   │  • Reintento silencioso   │
-                     └───────────────────────────┘
++------------------------------------------------------------------------------+
+|                       ARQUITECTURA DE CAPAS Y TECNOLOGIAS                    |
++------------------------------------------------------------------------------+
+| CAPA DE PRESENTACION (UI / UX):                                              |
+| - C# / .NET 10 (net10.0-windows7.0) | WPF (Windows Presentation Foundation)    |
+| - MaterialDesignThemes 5.3.2 | LiveChartsCore.SkiaSharpView.WPF 2.0.4        |
+| - MVVM propio (ViewModelBase, RelayCommand, AsyncRelayCommand)               |
+| - Temas Claro/Oscuro (DarkTheme.xaml / LightTheme.xaml) + MotionHelper       |
+| - CachedViewConverter con precalentamiento progresivo en ApplicationIdle     |
++------------------------------------------------------------------------------+
+| CAPA DE APLICACION Y NEGOCIO:                                                |
+| - Microsoft.Extensions.DependencyInjection (ServiceCollection/Provider)      |
+| - Bus de Eventos desacoplado (EventAggregator) y SemaphoreSlim               |
+| - QuestPDF 2026.5.0 | ClosedXML 0.105.0 | BarcodeLib 3.1.5 | QRCoder 1.8.0   |
+| - System.IO.Ports 10.0.9 (Balanzas COM) | Spooler ESC/POS (RawPrinterHelper) |
++------------------------------------------------------------------------------+
+| CAPA DE PERSISTENCIA (MOTOR UNICO LOCAL):                                    |
+| - SQLite + SQLCipher (EF Core Sqlite.Core 10.0.8 + e_sqlcipher 2.1.11)       |
+| - SqliteCipherInterceptor (PRAGMA key) + PRAGMA journal_mode=DELETE          |
+| - Sincronizacion DDL en frio: EnsureCreatedAsync + SchemaEnsurerService      |
+| - Integridad Decimal: decimal(18,2) para moneda y decimal(18,3) para pesos   |
++------------------------------------------------------------------------------+
+| CAPA FISCAL, API LOCAL Y COMUNICACIONES:                                     |
+| - AFIP/ARCA: WSAA (CMS/PKCS#7 con Pkcs 10.0.15) + WSFEv1 + AfipQrHelper      |
+| - Certificados: openssl directo via ProcessStartInfo.ArgumentList + stdin    |
+| - API REST Local: HttpListener en http://localhost:8765/api/v1/              |
+| - Alertas Remotas: Telegram Bot API (NotificationBotService asincrono)       |
++------------------------------------------------------------------------------+
+| CAPA DE SEGURIDAD, IA OPCIONAL Y CALIDAD (QA):                               |
+| - Autenticacion: BCrypt.Net-Next 4.2.0 (Task.Run) + bloqueo tras 5 fallos    |
+| - Criptografia: SecurityService (DPAPI, AES-256-GCM HKDF v2:, HMAC-SHA256)   |
+| - Respaldos: FileEncryptionService formato BPOS2 (PBKDF2 600k + AES-GCM)     |
+| - Asistente IA: AsistenteIAService + DpapiKeyStore (Gemini/Groq/OpenAI)      |
+| - Pruebas y CI: BastionPOS.Tests (xUnit 2.9.3, Moq 4.20.72, 52 tests) + CI   |
++------------------------------------------------------------------------------+
 ```
 
-### Diagrama Mermaid de Arquitectura (Para visores compatibles)
+### Detalle de Especificaciones Tecnicas
+* **Sistema Operativo Soportado:** Windows 10 / Windows 11 (64-bit), ejecutable con SDK `.NET 10` o mediante despliegue autocontenido (`Publish_Standalone` / `win-x64`).
+* **Integridad Numerica:** Todo monto monetario usa `decimal(18,2)` y toda cantidad o pesaje usa `decimal(18,3)` en modelos C# y SQLite, evitando errores de redondeo de punto flotante.
+* **Desempeno de Inicio y Navegacion:**
+  * Consolidacion de KPIs y alertas del Dashboard en una sola apertura SQLCipher (`AnalyticsService.GetDashboardResumenAsync()` y `MainViewModel.RefrescarAlertasAsync()`).
+  * Validacion `BCrypt` ejecutada fuera del hilo de UI (`Task.Run`) y respaldo automatico diferido 25 segundos post-arranque.
+  * Precalentamiento progresivo de vistas habilitadas en `DispatcherPriority.ApplicationIdle` a traves de `CachedViewConverter.PrewarmView`.
+
+---
+
+## Flujo de Datos y Arquitectura Transaccional
+
+### Diagrama de Flujo Arquitectonico Integral
+
+```text
+ +---------------------------------------------------------------------------------------+
+ |                                1. CAPTURA Y ENTRADA                                   |
+ +---------------------------------------------------------------------------------------+
+        |                                   |                                   |
+ [Balanza Serial COM]             [Lector Codigo Barras]              [UI POSView / Tactil]
+  (Systel / Kretz)                 (EAN-13: SKU + Peso/Precio)         (Busqueda en vivo)
+        |                                   |                                   |
+        v                                   v                                   v
+ +---------------------------------------------------------------------------------------+
+ |                       2. INTERFAZ GRAFICA Y CARRITO DE VENTA                          |
+ | - POSViewModel evalua combos, promociones, cupones y reglas mayoristas                |
+ | - Admite venta fraccionada (litro, metro, kg, gramo, ml, cm) y pagos mixtos           |
+ +---------------------------------------------------------------------------------------+
+                                            |
+                                [CobrarCommand (F10/F12)]
+                                            |
+                                            v
+ +---------------------------------------------------------------------------------------+
+ |                        3. MOTOR TRANSACCIONAL ATÓMICO (ACID)                          |
+ |                    VentaService.ProcesarVentaAsync (SQLite + SQLCipher)               |
+ +---------------------------------------------------------------------------------------+
+ | [BEGIN TRANSACTION]                                                                   |
+ |  1. Valida limite de credito en Cuenta Corriente si aplica.                           |
+ |  2. Descuenta stock con UPDATE SQL directo (y producto padre en fraccionados).        |
+ |  3. Registra ingreso en Caja Diaria activa o abono en cuenta corriente.               |
+ |  4. Acumula/canjea puntos de fidelizacion del cliente.                                |
+ |  5. Firma digital HMAC-SHA256 y bloque SHA-256 en AuditoriaService (SemaphoreSlim).   |
+ | [COMMIT TRANSACTION]                                                                  |
+ +---------------------------------------------------------------------------------------+
+                                            |
+                    +-----------------------+-----------------------+
+                    | Transaccion confirmada y bloqueos liberados   |
+                    v                                               v
+ +-------------------------------------+         +---------------------------------------+
+ |   4. DESPACHO FISCAL ASINCRONO      |         |    5. SALIDA FISICA Y NOTIFICACION    |
+ |     (Task.Run Post-Commit)          |         |                                       |
+ +-------------------------------------+         +---------------------------------------+
+ | - TRA en WSAA con CMS/PKCS#7        |         | - Ticket termico ESC/POS (apertura    |
+ | - WSFEv1 (Facturas / NC)            |         |   de cajon, corte y QR oficial AFIP)  |
+ | - Actualiza CAE o encola fallo      |         | - PDF de comprobante / cierre de caja |
+ +-------------------------------------+         +---------------------------------------+
+          |                    |
+    [Exito AFIP]      [Sin Internet / Error]
+          |                    |
+          v                    v
+   Guarda CAE en DB    Venta queda con CAE=null
+                       Monitor App.xaml.cs cada 10 min
+                       + Vista manual FacturacionPendienteView
+```
+
+### Diagrama Mermaid de Arquitectura
 
 ```mermaid
 flowchart TD
-    subgraph UI_Perifericos["1. Entrada de Datos & Hardware"]
-        A["Lector Código de Barras / Balanza Serial COM"] --> B["WPF POSView / POSViewModel"]
+    subgraph Entrada["1. Entrada de Datos y Perifericos"]
+        A["Lector EAN-13 / Balanza COM"] --> B["WPF POSView / POSViewModel"]
         M["Operador / Cajero"] --> B
     end
 
-    subgraph Core_Transaccional["2. Núcleo Transaccional & Persistencia"]
+    subgraph Nucleo["2. Nucleo Transaccional SQLite + SQLCipher"]
         B --> C["VentaService.ProcesarVentaAsync"]
-        C --> D[("Transacción DB Atómica")]
-        D --> D1["Deducción Atómica de Stock SQL Directo"]
-        D --> D2["Registro en Caja Diaria / Cta Cte"]
-        D --> D3["Ledger Criptográfico Blockchain-lite"]
-        D --> E["Commit en Base de Datos"]
+        C --> D["Transaccion ACID Local"]
+        D --> D1["Descuento Atomico de Stock SQL Directo"]
+        D --> D2["Caja Diaria / Cuenta Corriente"]
+        D --> D3["Auditoria Encadenada SHA-256 + HMAC"]
+        D --> E["Commit en Base Local"]
     end
 
-    subgraph Desacoplamiento_Fiscal["3. Desacoplamiento Fiscal & Salida"]
-        E -->|Post-Commit Task.Run| F["FiscalService / AfipAdapter"]
-        F -->|WSAA CMS/PKCS#7| G["Servidor AFIP/ARCA"]
-        G -->|CAE Obtenido| H["Actualización Asíncrona Venta"]
-        G -.->|Timeout / Sin Conexión| I["Cola Monitor de Contingencia"]
-        I -->|Reintento cada 10 min| F
-        E --> J["Ticket Térmico ESC/POS + QR Oficial"]
+    subgraph FiscalSalida["3. Desacoplamiento Fiscal y Salida"]
+        E -->|"Post-Commit Task.Run"| F["FiscalService / AfipAdapter"]
+        F -->|"WSAA CMS/PKCS#7"| G["Servidores AFIP / ARCA"]
+        G -->|"CAE Obtenido"| H["Actualizacion Asincrona Venta"]
+        G -.->|"Timeout / Offline"| I["Cola de Contingencia"]
+        I -->|"Timer 10 min / Manual"| F
+        E --> J["Ticket Termico ESC/POS + QR Oficial"]
     end
 
-    subgraph Seguridad_IA["4. Seguridad, IA Local & Respaldo"]
-        D3 --> K["Auditoría Forense Inmutable"]
-        K --> L["Ollama IA Local - Detección Anomalías"]
-        E -->|Cierre de Caja| N["Shadow-Copy Encriptado AES-256"]
-        E -->|Eventos Críticos| O["Bot de Telegram / Alertas Dueño"]
+    subgraph SeguridadRespaldo["4. Seguridad, Respaldos e IA Opcional"]
+        D3 --> K["AuditoriaView y Verificacion de Integridad"]
+        E -->|"Cierre de Caja"| N["Shadow-Copy Cifrado BPOS2"]
+        E -->|"Eventos Criticos"| O["Telegram Bot API"]
+        P["AsistenteIAWindow"] -->|"Solo lectura agregada"| Q["AsistenteIAService + DpapiKeyStore"]
     end
 ```
 
-### Explicación Paso a Paso del Flujo de Datos
-
-1. **Captura Física y Homologación de Datos:**
-   * La terminal lee en streaming el peso de balanzas comerciales conectadas por puerto COM RS-232 mediante `BalanzaService`.
-   * `LabelParserService` interpreta etiquetas EAN-13 generadas por balanzas de mostrador, extrayendo dinámicamente el prefijo de configuración, el identificador único del artículo y el peso o monto cobrado.
-   * La búsqueda de productos en memoria ejecuta normalización fonética y de mayúsculas/minúsculas sin bloqueos de interfaz.
-
-2. **Cálculo de Precios y Lógica de Negocio:**
-   * `POSViewModel` ejecuta el motor de reglas mayoristas evaluando condiciones de activación por volumen o importe sobre cuatro ámbitos: producto específico, marca, categoría o compra global.
-   * Admite venta fraccionada convirtiendo magnitudes estándar (litro, metro, kilogramo) a submúltiplos comerciales (ml, cm, gramo) y descontando del producto matriz.
-
-3. **Garantía Transaccional ACID en Base de Datos:**
-   * La operación de venta se ejecuta dentro de un contexto aislado. El descuento de existencias se realiza mediante comandos directos de actualización SQL en lugar de depender del seguimiento en memoria del ORM, garantizando que dos terminales cobrando el mismo producto en el mismo milisegundo mantengan la consistencia exacta de inventario.
-   * Se registra la firma criptográfica del comprobante y se confirma (`Commit`) la transacción.
-
-4. **Desacoplamiento Fiscal (ARCA/AFIP) y Resiliencia Post-Commit:**
-   * Inmediatamente posterior al `Commit`, el hilo principal despacha el comprobante al cliente y delega la facturación electrónica a una tarea en segundo plano (`Task.Run`).
-   * `AfipAdapter` firma criptográficamente el requerimiento mediante el estándar PKCS#7 / CMS con la clave privada del contribuyente y obtiene el Ticket de Acceso (TRA) en WSAA, consumiendo luego WSFEv1.
-   * Si el servicio tributario se encuentra caído o la latencia supera el umbral configurado, la venta queda almacenada con estado pendiente (`CAE = null`). El monitor de contingencia en segundo plano (`_afipMonitorTimer`) procesa periódicamente lotes pendientes con técnica de bloqueo de filas no contencioso (`SKIP LOCKED`).
-
-5. **Cierre de Turno y Protección de Fondos:**
-   * El cajero realiza un arqueo ciego ingresando el conteo de billetes y monedas sin acceso al monto esperado por el sistema.
-   * `CajaViewModel` calcula las desviaciones financieras, asienta el cierre en el registro de auditoría, genera un documento de balance en PDF con QuestPDF y dispara una copia invisible encriptada (**Shadow-Copy**) hacia `%LocalAppData%\BastionPOS\.shadow`.
-   * Un bot de Telegram notifica en tiempo real al dueño del negocio con las métricas del turno cerrado.
+### Explicacion Paso a Paso del Flujo de Datos
+1. **Arranque y Autenticacion:** `App.OnStartup` precarga `e_sqlcipher.dll`, llama a `SQLitePCL.Batteries_V2.Init()`, resuelve `local.key` protegida con DPAPI (`SecurityService.GetLocalKey()`), sincroniza el esquema en frio con `SchemaEnsurerService`, arranca `ApiRestService` en `localhost:8765` y presenta `LoginWindow` (`AuthService` valida `BCrypt` dentro de `Task.Run`).
+2. **Inicializacion de Ventana Principal:** `MainWindow_Loaded` muestra la ventana al instante, lanza `MainViewModel.InicializarVistaInicial()`, carga el Dashboard en una unica apertura SQLite (`GetDashboardResumenAsync()`), difiere el backup automatico 25 segundos y precalienta vistas frecuentes en `ApplicationIdle`.
+3. **Operacion de Venta y Desacoplamiento:** `POSViewModel` aplica promociones y reglas mayoristas; `VentaService.ProcesarVentaAsync` ejecuta la transaccion ACID y libera bloqueos antes de disparar `FiscalService.ProcesarFacturaElectronicaAsync` en `Task.Run`.
+4. **Cierre de Turno:** `CerrarCajaWindow` ejecuta arqueo ciego, genera reporte PDF en `DocumentService`, crea Shadow-Copy cifrado `BPOS2` en `%LocalAppData%\BastionPOS\.shadow` y envia resumen asincrono por Telegram.
 
 ---
 
-## 🏛️ Catálogo Arquitectónico de Subsistemas (21 Módulos)
+## Catalogo Arquitectonico de Subsistemas (23 Modulos)
 
-El sistema está compuesto por 21 módulos altamente cohesivos y desacoplados:
-
-| N° | Módulo / Subsistema | Responsabilidad Técnica Principal | Patrones / Tecnologías Clave |
+| Nro | Modulo / Subsistema | Responsabilidad Tecnica Principal | Componentes Clave |
 | :---: | :--- | :--- | :--- |
-| **01** | **Bootstrap & DI Lifecycle** | Arranque seguro, precarga nativa SQLCipher, resolución de dependencias y control de excepciones globales de UI. | `ServiceCollection`, `OnStartup`, `DispatcherUnhandledException` |
-| **02** | **Aprovisionamiento Dual** | Creación, blindaje y migración condicional del esquema en SQLite (DDL frío) y PostgreSQL (EF Migrations). | `DatabaseProvisioningService`, `SchemaEnsurerService` |
-| **03** | **Shell Principal (MainWindow)** | Hospedaje visual dinámico, virtualización de grillas y escalabilidad proporcional ante cualquier resolución. | `Viewbox`, `CachedViewConverter`, Inactividad ISO 27001 |
-| **04** | **Autenticación & RBAC** | Control de acceso basado en roles con claves hash PBKDF2 + sal y contraseñas protegidas en RAM. | `SecureString`, `AuthService`, `SessionData` |
-| **05** | **Punto de Venta (POS)** | Carro de compras transaccional, escaneo de balanzas, promociones, reglas mayoristas y cobro multi-método. | MVVM, `BalanzaService`, `LabelParserService` |
-| **06** | **Motor de Ventas & ACID** | Descuento atómico de stock, firma de comprobantes, liquidación contable y desacoplamiento fiscal post-commit. | `VentaService`, Transacciones ACID, SQL Directo |
-| **07** | **Adaptadores Fiscales** | Autenticación criptográfica CMS/PKCS#7 ante WSAA, facturación WSFEv1 y soporte de impresoras fiscales. | `AfipAdapter`, `FiscalPrinterAdapter`, QR Oficial |
-| **08** | **Caja Diaria & Arqueo Ciego** | Control de turnos, apertura con fondo de cambio, arqueo a ciegas, Shadow-Copy y alertas a Telegram. | `CajaViewModel`, `BackupService`, `NotificationBot` |
-| **09** | **Inventario & HACCP** | Catálogo, mermas, trazabilidad por lote de vencimiento, fraccionamiento y conteo físico de stock. | `InventarioService`, `MermaService`, `Lote` |
-| **10** | **Compras & Abastecimiento** | Recepción de mercadería, actualización de stock, protección del margen de ganancia y cuentas de proveedores. | `ComprasService`, Recálculo dinámico de márgenes |
-| **11** | **Clientes & Cuentas Corrientes** | Balance crediticio, fiados, límites de compra y cifrado transparente de PII (DNI, Teléfono, Dirección). | `ClientesService`, ValueConverters AES-256 |
-| **12** | **Recursos Humanos & Sueldos** | Nómina de empleados, comisiones por venta, liquidación neta, adelantos y control de vacaciones. | `EmpleadoService`, Liquidación parametrizable |
-| **13** | **Gastos Operativos** | Gestión de egresos comerciales fijos y mensuales con impacto automático en caja activa si es efectivo. | `GastosService`, Vinculación contable de caja |
-| **14** | **Motor de Reglas Mayoristas** | Descuentos por volumen parametrizables por producto, categoría, marca o monto gatillo. | Algoritmos de evaluación en memoria en POS |
-| **15** | **Auditoría Blockchain-Lite** | Registro forense inmutable de eventos encadenados con SHA-256 y control de concurrencia distribuida. | `AuditoriaService`, `SemaphoreSlim`, Exclusive Lock |
-| **16** | **Reportes & Business Intelligence** | Dashboard analítico, KPIs comerciales en tiempo real, Libro de IVA Digital y gráficos SkiaSharp. | `LiveChartsCore`, Consultas optimizadas `AsNoTracking` |
-| **17** | **Monitor de Contingencia** | Reintento automático de comprobantes pendientes sin conexión con temporizadores en background. | `_afipMonitorTimer`, `PostgresListenerService` |
-| **18** | **Configuración & Temas** | Personalización visual dinámica (Claro/Oscuro), parámetros de negocio, copias de seguridad en nube. | `ThemeService`, Detección OneDrive/GoogleDrive |
-| **19** | **Terminales de Red Multi-Puesto** | Detección, autorización y revocación remota de terminales cliente en red local (Versión PostgreSQL). | `TerminalService`, Protocolos de desconexión remota |
-| **20** | **Licenciamiento & Anti-Tampering** | Validación offline de licencias RSA-2048, re-vinculación con OTP y detección de manipulación de reloj. | `LicenseService`, `SafeTimeService`, Google Apps Script |
-| **21** | **API REST Integrada** | Microservidor HTTP ligero en proceso (`localhost:8765`) para e-commerce y visores de precios. | `ApiRestService`, `HttpListener`, API-Key Auth |
+| **01** | **Bootstrap y Ciclo de Vida** | Precarga nativa SQLCipher, DI, manejo de errores fatales, monitor fiscal 10 min y cierre limpio. | `App.xaml.cs`, `ServiceCollection` |
+| **02** | **Aprovisionamiento SQLite** | Creacion de `bastion.db`, `EnsureCreatedAsync`, DDL en frio sin Migrations, seeds y `journal_mode=DELETE`. | `SystemInitializer`, `SchemaEnsurerService` |
+| **03** | **Shell Principal (`MainWindow`)** | Navegacion lateral con RBAC, alertas en vivo, inactividad ISO 27001 y cache con precalentamiento. | `MainViewModel`, `CachedViewConverter` |
+| **04** | **Autenticacion y Seguridad** | Login `BCrypt` en `Task.Run`, bloqueo por 5 intentos, `local.key` DPAPI, `AES-256-GCM` `v2:` y `HMAC-SHA256`. | `AuthService`, `SecurityService`, `SessionData` |
+| **05** | **Punto de Venta (POS)** | Carrito, lectura de balanza COM, parseo EAN-13, fraccionamiento, combos, cupones, cobro mixto y ESC/POS. | `POSViewModel`, `BalanzaService`, `LabelParserService` |
+| **06** | **Motor de Ventas ACID** | Validacion de credito, descuento de stock SQL directo, caja, puntos, firma HMAC, auditoria y anulaciones. | `VentaService`, `FiscalService` |
+| **07** | **Adaptadores Fiscales AFIP** | Autenticacion WSAA CMS/PKCS#7, WSFEv1, QR oficial y generacion segura de `.csr`/`.pfx` (`openssl` + `stdin`). | `AfipAdapter`, `FiscalConfigViewModel` |
+| **08** | **Caja Diaria y Arqueo Ciego** | Apertura, movimientos manuales, arqueo a ciegas, cierre PDF, Shadow-Copy `BPOS2` y avisos Telegram. | `CajaViewModel`, `CerrarCajaWindow` |
+| **09** | **Inventario y HACCP** | Catalogo, unidades, lotes de vencimiento, mermas, historial, toma fisica, Excel y CSV seguro. | `InventarioService`, `MermaService`, `ExportService` |
+| **10** | **Compras y Recepcion** | Ingreso de mercaderia, recalculo automatico de margen, redondeo comercial y etiquetas PDF. | `ComprasService`, `DocumentService` |
+| **11** | **Clientes y Cuentas Corrientes** | Creditos, fiados, pagos, estados de cuenta PDF y cifrado `AES-256-GCM` de PII via ValueConverters. | `ClientesService`, `ClientesViewModel` |
+| **12** | **Recursos Humanos y Sueldos** | Remuneracion fija/comision, adelantos, vacaciones y liquidacion neta mensual. | `VendedorService`, `EmpleadosViewModel` |
+| **13** | **Gastos Operativos** | Registro de egresos unicos o mensuales con impacto automatico en caja cuando es en efectivo. | `GastosService`, `GastosViewModel` |
+| **14** | **Reglas Mayoristas** | Descuentos por volumen por producto, tipo, marca, linea, proveedor o grupo personalizado. | `ReglaMayoristasViewModel`, `ReglasMayoristasPage` |
+| **15** | **Auditoria Blockchain-Lite** | Registro inmutable SHA-256 con `PreviousHash`, `SemaphoreSlim` y verificacion forense de firmas. | `AuditoriaService`, `AuditoriaViewModel` |
+| **16** | **Reportes y BI** | KPIs consolidados, graficos `LiveChartsCore`, Libro IVA Digital, ranking y anulacion de comprobantes. | `AnalyticsService`, `ReportesViewModel` |
+| **17** | **Contingencia Fiscal AFIP** | Reintento automatico en background cada 10 min y gestion manual de comprobantes pendientes. | `FacturacionPendienteView`, `App.xaml.cs` |
+| **18** | **Configuracion, Temas y Backups** | Paridad de tokens Oscuro/Claro, `VACUUM INTO` cifrado `BPOS2`, deteccion de nube y reglas de margen. | `ThemeService`, `BackupService`, `FileEncryptionService` |
+| **19** | **API REST Local** | Microservidor `GET` en `http://localhost:8765/` con `X-Api-Key` (`FixedTimeEquals`) y rate limit `429`. | `ApiRestService` |
+| **20** | **Usuarios, Roles y Permisos** | ABM de operadores y matriz maestro-detalle de roles agrupada por modulo con switches y autoguardado. | `UsuariosViewModel`, `RolesViewModel`, `RolWindow` |
+| **21** | **Ajuste Masivo de Precios** | Aumentos porcentuales sobre costo y venta filtrando por categoria, marca o proveedor. | `AjustePreciosViewModel`, `AjustePreciosView` |
+| **22** | **Asistente de IA Opcional** | Resumen del dia, reposicion, consultas en lenguaje natural y lectura de facturas sin PII ni escritura en DB. | `AsistenteIAService`, `DpapiKeyStore`, `AsistenteIAWindow` |
+| **23** | **Soporte, Demo y Diagnostico** | Seeding controlado por `Demo:EnableSeed` y recoleccion local de metricas de diagnostico. | `DataSimulationService`, `DiagnosticService` |
 
 ---
 
-## 🛡️ Consideraciones de Seguridad y Buenas Prácticas (ISO 27001)
+## Consideraciones de Seguridad y Buenas Practicas (ISO 27001)
 
-* **Cifrado Físico Vinculado al Hardware (HWID):**
-  * La base de datos SQLite está blindada con cifrado nativo AES-256 (SQLCipher). La clave de desencriptación se deriva del Hardware ID de la máquina anfitriona (combinando identificadores inmutables de procesador, placa madre y almacenamiento físico) con ofuscación del vector de inicialización (IV).
-  * Si el archivo físico `.db` es sustraído de la máquina o copiado en un pendrive, resulta matemáticamente ilegible e inaccesible en cualquier otro ordenador.
-* **Auditoría Forense Inmutable Blockchain-Lite:**
-  * La tabla `Auditorias` opera como un libro mayor criptográfico interno. Cada registro calcula un hash SHA-256 que incorpora el hash del bloque previo (`PreviousHash`):
-    $$\text{Hash}_n = \text{SHA256}(\text{Fecha} \parallel \text{Acción} \parallel \text{Módulo} \parallel \text{EntidadId} \parallel \text{Usuario} \parallel \text{Hash}_{n-1})$$
-  * Cualquier modificación arbitraria de importes, anulación ilegítima o borrado de filas en la base de datos corrompe el eslabón de la cadena, generando una alerta inmediata de manipulación al ejecutarse las comprobaciones de integridad.
-* **Protección Anti-Clock Tampering (Manipulación de Reloj):**
-  * El servicio `SafeTimeService` audita la fecha y hora del sistema contrastándola de forma continua contra marcas de agua locales ocultas cifradas (`security_clock.dat`) y marcas de tiempo en cabeceras de red, neutralizando intentos de atrasar el reloj de Windows para adulterar auditorías o burlar la expiración de licencias.
-* **Principio de Mínimo Privilegio y Arqueo Ciego:**
-  * Control de acceso granular por roles (`RolPermiso`) validado en tiempo de ejecución.
-  * Los cajeros no visualizan el saldo total computado por el sistema al realizar el arqueo de caja; deben contar y declarar físicamente el dinero, impidiendo la sustracción selectiva de excedentes.
-* **Higiene de Memoria RAM:**
-  * Las credenciales de acceso se gestionan exclusivamente mediante estructuras `SecureString` y memoria no administrada, evitando volcados de texto plano mediante herramientas de análisis forense de RAM.
-* **Privacidad Absoluta e Inferencia Local (Zero Data Leakage):**
-  * Toda interacción con modelos de lenguaje de inteligencia artificial (Ollama / Llama 3 / Mistral) se realiza en entornos locales cerrados (*Air-Gapped*). Ninguna métrica de venta, detalle impositivo ni información sensible de clientes es transmitida a servidores o nubes públicas de terceros.
-
----
-
-## 🚀 Desafíos Técnicos y Resoluciones (Troubleshooting)
-
-### 1. Caídas y Latencias Severas en Webservices Fiscales de AFIP/ARCA
-* **Desafío:** Las peticiones síncronas SOAP contra los servidores de facturación electrónica demoraban entre 3 y 15 segundos por comprobante (o fallaban por timeout en horas pico), bloqueando la interfaz gráfica de cobro y generando demoras inaceptables en las cajas.
-* **Resolución:** Se diseñó una arquitectura de **Desacoplamiento Fiscal Asíncrono Post-Commit**. La venta se confirma, impacta en inventario y se asienta en la base de datos en menos de 20 ms. La fiscalización se despacha en un hilo desvinculado (`Task.Run`). Si AFIP no responde, el comprobante se almacena con `CAE = null` y es procesado en segundo plano por el monitor de contingencia mediante bloqueos no contenciosos (`SKIP LOCKED`), garantizando continuidad operativa total.
-
-### 2. Bloqueos de Concurrencia y Corrupción en SQLite SQLCipher sobre Windows
-* **Desafío:** El mecanismo de migraciones automáticas de EF Core (`MigrateAsync`) colisionaba con el locking distribuido de SQLCipher en Windows, provocando bloqueos permanentes de archivo (`SQLite Error 8: attempt to write a readonly database`) y fallas de apertura (`SQLite Error 14: unable to open database file`).
-* **Resolución:** 
-  1. Se desacoplaron totalmente las migraciones automáticas en SQLite, reservándolas exclusivamente para PostgreSQL.
-  2. Se desarrolló `SchemaEnsurerService`, un motor de sincronización DDL directo por ADO.NET que ejecuta cambios estructurales en frío.
-  3. Se eliminó el parámetro `Password` de las cadenas de conexión; la inyección de la clave de encriptación se trasladó a un interceptor nativo (`SqliteCipherInterceptor`) que ejecuta `PRAGMA key` tras abrir el socket físico.
-  4. Se configuró `Mode=ReadWriteCreate`, `Pooling=false` y `PRAGMA journal_mode=DELETE;`, eliminando los bloqueos producidos por archivos auxiliares `-shm` y `-wal`.
-
-### 3. Pérdida de Virtualización y Consumo Excesivo de RAM en la Interfaz (WPF)
-* **Desafío:** Al navegar hacia paneles con grandes volúmenes de datos (inventarios con más de 20.000 artículos o reportes anuales), el consumo de memoria superaba los 1.5 GB de RAM y la navegación entre pestañas sufría caídas notorias de fluidez.
-* **Resolución:** 
-  1. Se detectó que un contenedor `ScrollViewer` global en la ventana principal otorgaba altura infinita a los paneles hijos, deshabilitando la virtualización de UI nativa (`VirtualizingStackPanel`) de los `DataGrid`. Se suprimió dicho contenedor, permitiendo el reciclado visual de controles.
-  2. En `CachedViewConverter`, se eliminó la reasignación forzada de `DataContext` que obligaba a WPF a reevaluar todo el árbol visual en cada cambio de vista, reduciendo el tiempo de conmutación a 0 ms.
-  3. En la capa de datos (`AnalyticsService`), se inyectó `.AsNoTracking()` en consultas pesadas junto con proyecciones directas a DTOs en SQL, estabilizando el consumo de memoria por debajo de los 140 MB.
-
-### 4. Concurrencia en la Cadena Forense de Auditoría (Blockchain-Lite)
-* **Desafío:** En entornos multi-caja, transacciones ejecutadas en paralelo intentaban calcular el hash sobre el mismo bloque previo (`PreviousHash`), generando bifurcaciones accidentales en el libro mayor que invalidaban la verificación de integridad.
-* **Resolución:** Implementación de sincronización estricta por motor: en SQLite se protegió la inserción mediante una instancia única de `SemaphoreSlim(1,1)`, mientras que en PostgreSQL se implementó el bloqueo exclusivo de tabla a nivel de motor (`LOCK TABLE "Auditorias" IN EXCLUSIVE MODE;`) dentro de la transacción, asegurando una secuencia estrictamente lineal de bloques sin colisiones.
-
-### 5. Consistencia en Venta Fraccionada y Trazabilidad de Stock
-* **Desafío:** Al comercializar productos medidos por peso o longitud (fraccionados derivados de un producto padre, como bobinas o bolsas a granel), se producían inconsistencias de inventario por ventas simultáneas de fracciones y unidades enteras.
-* **Resolución:** Implementación de un modelo de inventario jerárquico donde los artículos hijos descuentan atómicamente la fracción equivalente sobre las existencias del producto matriz (`ProductoPadreId`) mediante sentencias SQL con control de saldo positivo en la misma transacción ACID de cobro.
+* **Cifrado en Reposo y Proteccion de Claves (DPAPI):**
+  * La base SQLite opera cifrada con SQLCipher. La clave maestra local (`%LocalAppData%\BastionPOS\local.key`) se protege con DPAPI de Windows (`dpapi:` + Base64) en `SecurityService.GetLocalKey()`, con migracion transparente de claves heredadas en texto plano.
+  * Las claves externas del asistente de IA se guardan cifradas con DPAPI en `%LocalAppData%\BastionPOS\ia.key` mediante `DpapiKeyStore`.
+* **Cifrado Autenticado de PII (`AES-256-GCM` + `HKDF`):**
+  * Campos sensibles de `Cliente` (`Documento`, `Telefono`, `Direccion`) y credenciales fiscales (`CertificadoPassword`) se cifran con `AES-256-GCM` usando subclaves derivadas por `HKDF-SHA256` (prefijo `v2:`, retrocompatible con lectura `v1`), rechazando manipulaciones con `CryptographicException`.
+* **Auditoria Forense Inmutable y Firmas `HMAC-SHA256`:**
+  * Cada registro de `Auditorias` calcula su `Hash` SHA-256 encadenando `PreviousHash` bajo `SemaphoreSlim(1,1)`. Ventas, movimientos de caja, pagos, compras y gastos incorporan firma `HMAC-SHA256` verificable desde `AuditoriaView`.
+* **Backups Autenticados (`BPOS2`) y Shadow-Copy:**
+  * Copias generadas con `VACUUM INTO` parametrizado y cifradas con formato `BPOS2` (`PBKDF2` 600.000 iteraciones + `AES-256-GCM`), incluyendo respaldo oculto automatico en `.shadow` al cerrar caja.
+* **Autenticacion y Endurecimiento de Procesos:**
+  * Verificacion `BCrypt` con bloqueo por 30 minutos tras 5 intentos fallidos, `SecureString` en memoria y sin puertas traseras fijas.
+  * Generacion de `.csr` y `.pfx` en `FiscalConfigViewModel` invocando `openssl` directo via `ProcessStartInfo.ArgumentList` (sin shell) y contrasena por `stdin` sin clave por defecto.
+  * API REST cerrada por defecto (`503` sin `ApiRestKey`), autenticada en tiempo constante, solo `GET`, sin `PrecioCosto`, sin CORS `*` y con rate limiting por IP (`429 Too Many Requests`).
+* **Privacidad del Asistente IA Opcional:**
+  * Desactivado si no hay clave configurada; exige aceptacion del aviso de privacidad (`IaAvisoPrivacidadAceptado`), solo envia resumenes agregados de stock/ventas y nunca accede a nombres de clientes, documentos, cuentas corrientes ni contrasenas.
 
 ---
 
-## 📊 Métricas de Rendimiento y Garantía de Calidad (QA)
+## Desafios Tecnicos y Resoluciones (Troubleshooting)
 
-* **Tiempo de Transacción Local:** < 20 ms desde el clic en "Cobrar" hasta el commit en disco y despacho del ticket térmico.
-* **Huella de Memoria RAM:** < 140 MB estables durante jornadas comerciales continuas con virtualización UI activa.
-* **Tolerancia a Caídas (Resiliencia):** 100% de continuidad operativa en caja ante pérdida total de internet o fallas de servidores de AFIP.
-* **Pruebas de Estrés y Resistencia Superadas:**
-  * *Simulación Chaos Monkey:* Corte abrupto de energía durante la escritura transaccional sin corrupción de datos (validado por rollback ACID y recuperación automática de SQLCipher).
-  * *Pruebas de Integridad de Hash:* Verificación matemática automatizada de 100.000 bloques encadenados sin discrepancias.
-  * *Testing de Regresión UI:* 500 ciclos continuos de cobro y navegación rápida simulados con `AITester.py` sin fugas de descriptores ni excepciones no controladas.
+### 1. Latencias y Caidas en Webservices Fiscales de AFIP/ARCA
+* **Desafio:** Las llamadas SOAP a WSAA/WSFE pueden demorar varios segundos o fallar por cortes de conectividad, deteniendo la atencion en caja si se ejecutan dentro de la transaccion de venta.
+* **Resolucion:** Desacoplamiento estricto post-commit. `VentaService` confirma stock, caja y auditoria en SQLite, libera bloqueos e invoca `FiscalService.ProcesarFacturaElectronicaAsync` en `Task.Run`. Si falla, la venta conserva `CAE = null` y se reintenta en segundo plano cada 10 minutos o manualmente en `FacturacionPendienteView`.
+
+### 2. Errores `SQLite Error 8` y `SQLite Error 14` con SQLCipher en Windows
+* **Desafio:** EF Core Migrations (`MigrateAsync`), el parametro `Password` en el connection string, `ClearAllPools()` en el pipeline de inicio y el modo WAL provocaban bloqueos de solo lectura y fallas de apertura.
+* **Resolucion:** Precarga estricta de `e_sqlcipher.dll` y `Batteries_V2.Init()` al inicio de `App.OnStartup`, inyeccion de `PRAGMA key` exclusivamente en `SqliteCipherInterceptor`, sincronizacion DDL en frio mediante `EnsureCreatedAsync` + `SchemaEnsurerService`, `Pooling = false` y `PRAGMA journal_mode=DELETE`.
+
+### 3. Tiempo de Espera Post-Login y Primer Cambio de Panel
+* **Desafio:** Al operar con `Pooling = false` en SQLCipher, cada apertura de `DbContext` ejecuta el handshake criptografico de apertura. Ejecutar 17 consultas en conexiones separadas al entrar al Dashboard, validar `BCrypt` en el hilo de UI, correr el respaldo `BPOS2` inmediato y parsear XAML bajo demanda producia demoras visibles tras el login y al abrir cada pestana por primera vez.
+* **Resolucion:**
+  1. `AuthService` mueve `BCrypt.Verify` a `Task.Run`.
+  2. `AnalyticsService.GetDashboardResumenAsync()` y `MainViewModel.RefrescarAlertasAsync()` consolidan las consultas iniciales de 17 aperturas a **2** conexiones unicas `.AsNoTracking()`.
+  3. `MainWindow_Loaded` muestra la shell de inmediato, difiere el backup automatico 25 segundos y precalienta progresivamente las vistas habilitadas en `DispatcherPriority.ApplicationIdle` via `CachedViewConverter.PrewarmView`.
+
+### 4. Virtualizacion de Grillas y Consumo de Memoria en WPF
+* **Desafio:** Contenedores `ScrollViewer` globales anulaban la virtualizacion de `DataGrid` y la reasignacion forzada de `DataContext` reconstruia el arbol visual al navegar.
+* **Resolucion:** `MainWindow` aloja `ContentControl` sin `ScrollViewer` global, `ModernDataGrid` conserva `VirtualizingPanel` con reciclado, `CachedViewConverter` evita reasignar `DataContext` si ya coincide y `AnalyticsService` usa `.AsNoTracking()` y cache TTL.
+
+### 5. Concurrencia en Auditoria y Consistencia en Venta Fraccionada
+* **Desafio:** Inserciones concurrentes podian colisionar sobre el ultimo `PreviousHash` y las ventas de productos fraccionados debian reflejarse atomicamente sobre el producto matriz.
+* **Resolucion:** `AuditoriaService` serializa el encadenamiento con `SemaphoreSlim(1,1)` dentro de la transaccion; `VentaService` descuenta stock con `UPDATE` SQL directo controlando saldo disponible y propagando la deduccion al `ProductoPadreId`.
+
+---
+
+## Garantia de Calidad (QA) y CI
+
+* **Suite Automatizada (`BastionPOS.Tests`):** 52 casos verificados con xUnit 2.9.3, Moq 4.20.72, EF Core InMemory y SQLite `:memory:` cubriendo:
+  * Reglas de dominio (`Producto`, `Cliente`).
+  * Criptografia y proteccion de secretos (`SecurityService` `v2:` y DPAPI en `local.key` con migracion transparente, `FileEncryptionService` `BPOS2`, `DpapiKeyStore`).
+  * Seguridad de acceso y auditoria (`AuthService` con `BCrypt` y bloqueo, `AuditoriaService` con cadena SHA-256 y deteccion de manipulacion financiera).
+  * Motor transaccional y analitica (`VentaService` con stock atomico, rechazo de sobreventa y anulacion; `AnalyticsService` y `FiscalService` excluyendo ventas anuladas).
+  * Exportacion CSV anti-inyeccion de formulas, fabrica de proveedores IA y limitador de tasa (`429`) en `ApiRestService`.
+* **Integracion Continua:** Pipeline en `.github/workflows/ci.yml` sobre `windows-latest` con .NET 10 ejecutando restauracion, compilacion `Release` y toda la suite de pruebas en `push` y `pull_request`.
